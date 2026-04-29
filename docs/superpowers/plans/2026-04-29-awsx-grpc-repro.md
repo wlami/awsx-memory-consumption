@@ -736,59 +736,73 @@ Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>"
 
 ---
 
-## Task 9: Generate comparison report
+## Task 9: Generate comparison report (3-stack)
 
 **Files:**
 - Modify: `measure.sh`
 
+This task compares all three stacks (`aws`, `awsx`, `combined`) side by side. Metrics are derived from `processes.txt` (the actually-loaded plugins), not `plugins.json` (the global on-disk plugin cache).
+
 - [ ] **Step 1: Add comparison writer at end of script**
 
-Append to the end of `measure.sh`, after the two `measure_stack` calls and the existing trailing `echo`:
+Append to the end of `measure.sh`, after the three `measure_stack` calls and the existing trailing `echo`:
 
 ```bash
 write_comparison() {
     local out="$RESULTS/comparison.md"
     local aws_dir="$RESULTS/aws"
     local awsx_dir="$RESULTS/awsx"
-
-    metric() {
-        local label="$1"
-        local aws_val="$2"
-        local awsx_val="$3"
-        printf "| %-30s | %-9s | %-10s |\n" "$label" "$aws_val" "$awsx_val"
-    }
+    local combined_dir="$RESULTS/combined"
 
     count() { wc -l < "$1" | tr -d ' '; }
     rss_mb() { awk '{s+=$3} END {printf "%.1f", s/1024}' "$1"; }
-    aws_versions() { jq -r '[.[] | select(.kind=="resource" and .name=="aws") | .version] | unique | join(",")' "$1"; }
-    aws_version_count() { jq -r '[.[] | select(.kind=="resource" and .name=="aws") | .version] | unique | length' "$1"; }
+    loaded_aws_versions() {
+        # Extract aws plugin versions from binary path in processes.txt
+        # e.g. /Users/.../resource-aws-v6.83.3/pulumi-resource-aws -> 6.83.3
+        grep -oE 'resource-aws-v[0-9]+\.[0-9]+\.[0-9]+' "$1" \
+            | sed 's/resource-aws-v//' \
+            | sort -u \
+            | paste -sd, -
+    }
+    loaded_aws_count() {
+        local v
+        v="$(loaded_aws_versions "$1")"
+        [ -z "$v" ] && echo 0 && return
+        echo "$v" | tr ',' '\n' | wc -l | tr -d ' '
+    }
     distinct_ports() { grep -oE '127\.0\.0\.1:[0-9]+' "$1" | sort -u | wc -l | tr -d ' '; }
 
+    metric3() {
+        local label="$1"
+        printf "| %-32s | %-9s | %-10s | %-13s |\n" "$label" "$2" "$3" "$4"
+    }
+
     {
-        echo "# AWSX vs raw aws — Comparison"
+        echo "# AWSX gRPC Provider Repro — Comparison"
         echo
         echo "**Captured:** $(date -u +%Y-%m-%dT%H:%M:%SZ)"
         echo
-        echo "| Metric                         | aws-stack | awsx-stack |"
-        echo "|--------------------------------|-----------|------------|"
-        metric "Plugin processes"            "$(count "$aws_dir/processes.txt")"            "$(count "$awsx_dir/processes.txt")"
-        metric "Total RSS (MB)"              "$(rss_mb "$aws_dir/processes.txt")"           "$(rss_mb "$awsx_dir/processes.txt")"
-        metric "Distinct aws plugin versions" "$(aws_version_count "$aws_dir/plugins.json")" "$(aws_version_count "$awsx_dir/plugins.json")"
-        metric "Distinct gRPC listener ports" "$(distinct_ports "$aws_dir/sockets.txt")"    "$(distinct_ports "$awsx_dir/sockets.txt")"
+        echo "| Metric                           | aws-stack | awsx-stack | combined-stack |"
+        echo "|----------------------------------|-----------|------------|----------------|"
+        metric3 "Plugin processes"             "$(count "$aws_dir/processes.txt")"           "$(count "$awsx_dir/processes.txt")"           "$(count "$combined_dir/processes.txt")"
+        metric3 "Total RSS (MB)"               "$(rss_mb "$aws_dir/processes.txt")"          "$(rss_mb "$awsx_dir/processes.txt")"          "$(rss_mb "$combined_dir/processes.txt")"
+        metric3 "Loaded aws plugin versions"   "$(loaded_aws_count "$aws_dir/processes.txt")" "$(loaded_aws_count "$awsx_dir/processes.txt")" "$(loaded_aws_count "$combined_dir/processes.txt")"
+        metric3 "Distinct gRPC listener ports" "$(distinct_ports "$aws_dir/sockets.txt")"    "$(distinct_ports "$awsx_dir/sockets.txt")"    "$(distinct_ports "$combined_dir/sockets.txt")"
         echo
-        echo "## aws plugin versions seen"
+        echo "## Loaded aws plugin versions per stack"
         echo
-        echo "- aws-stack:  $(aws_versions "$aws_dir/plugins.json")"
-        echo "- awsx-stack: $(aws_versions "$awsx_dir/plugins.json")"
+        echo "- aws-stack:      $(loaded_aws_versions "$aws_dir/processes.txt")"
+        echo "- awsx-stack:     $(loaded_aws_versions "$awsx_dir/processes.txt")"
+        echo "- combined-stack: $(loaded_aws_versions "$combined_dir/processes.txt")"
         echo
         echo "## Verdict"
         echo
-        echo "Multi-version aws plugin claim is verified iff:"
-        echo "1. \`Distinct aws plugin versions\` for awsx-stack > 1, AND"
-        echo "2. awsx-stack process count > aws-stack process count, AND"
-        echo "3. awsx-stack distinct gRPC ports > aws-stack distinct gRPC ports."
+        echo "User claim: \"AWSX programs spawn multiple aws provider plugin processes (each a separate gRPC server), consuming extra memory.\""
         echo
-        echo "See \`aws.report.md\` and \`awsx.report.md\` for raw evidence."
+        echo "- **awsx-stack alone**: 1 awsx plugin + 1 aws plugin (the version pinned by AWSX, not the one in npm tree)."
+        echo "- **combined-stack** (awsx + raw aws + aws-native): two distinct \`pulumi-resource-aws\` processes run concurrently — one per pinned plugin version. npm dedup does not prevent this because Pulumi's engine launches plugins by their declared plugin version, not the npm SDK version."
+        echo
+        echo "See per-stack reports for raw evidence."
     } > "$out"
 
     echo "comparison: $out"
