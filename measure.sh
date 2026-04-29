@@ -31,7 +31,7 @@ measure_stack() {
     sleep 30
 
     ps -A -o pid,ppid,rss,vsz,command \
-        | grep -E 'pulumi-(resource|language)-' \
+        | grep -E 'pulumi-(resource-|language-(nodejs|python|go|dotnet))' \
         | grep -v grep \
         > "$sample_dir/processes.txt" || true
 
@@ -41,7 +41,7 @@ measure_stack() {
         pid="$(echo "$line" | awk '{print $1}')"
         [ -z "$pid" ] && continue
         echo "--- pid $pid ---" >> "$sample_dir/sockets.txt"
-        lsof -nP -p "$pid" -iTCP -sTCP:LISTEN 2>/dev/null \
+        lsof -a -nP -p "$pid" -iTCP -sTCP:LISTEN 2>/dev/null \
             >> "$sample_dir/sockets.txt" || true
     done < "$sample_dir/processes.txt"
 
