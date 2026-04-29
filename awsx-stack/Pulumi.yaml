@@ -1,0 +1,3 @@
+name: awsx-repro-awsx
+runtime: nodejs
+description: AWSX program under test for the gRPC repro
