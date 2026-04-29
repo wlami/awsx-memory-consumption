@@ -10,6 +10,7 @@ server) and consume more memory than equivalent programs using the raw
 - `aws-stack/` - baseline: VPC topology written with raw `@pulumi/aws`
 - `awsx-stack/` - uses `@pulumi/awsx` (`awsx.ec2.Vpc`)
 - `combined-stack/` - mixes `@pulumi/awsx` + `@pulumi/aws` (raw `aws.s3.Bucket`) + `@pulumi/aws-native` (`awsNative.s3.Bucket`)
+- `combined-fixed-stack/` - same as combined, but passes an explicit `aws.Provider` to AWSX via `providers={"aws": awsp}`. Tests the documented workaround.
 - `measure.sh` - orchestrator
 - `results/` - output (gitignored): per-stack reports + comparison
 - `docs/superpowers/specs/` - design spec
@@ -32,7 +33,8 @@ validation, metadata API, and account ID lookups.
 ```
 
 Generates `results/aws.report.md`, `results/awsx.report.md`,
-`results/combined.report.md`, and `results/comparison.md`.
+`results/combined.report.md`, `results/combined-fixed.report.md`,
+and `results/comparison.md`.
 
 ## How the measurement works
 
@@ -50,12 +52,12 @@ Run on macOS arm64 (Darwin 25.2.0), Pulumi v3.228.0, Node v24.12.0,
 RSS values are sampled during steady-state preview hold; they vary
 ~10-30% between runs depending on system pressure.
 
-| Metric                       | aws-stack | awsx-stack | combined-stack |
-|------------------------------|-----------|------------|----------------|
-| Plugin processes             | 2         | 3          | 5              |
-| Total RSS (MB)               | 161-245   | 175-176    | 339-505        |
-| Loaded aws plugin versions   | 1 (6.83.3)| 1 (6.66.3) | 2 (6.66.3, 6.83.3) |
-| Distinct gRPC listener ports | 3         | 4          | 6              |
+| Metric                       | aws-stack | awsx-stack | combined-stack | combined-fixed-stack |
+|------------------------------|-----------|------------|----------------|----------------------|
+| Plugin processes             | 2         | 3          | 5              | 4                    |
+| Total RSS (MB)               | 161-245   | 175-176    | 339-505        | 511                  |
+| Loaded aws plugin versions   | 1 (6.83.3)| 1 (6.66.3) | 2 (6.66.3, 6.83.3) | 1 (6.83.3)         |
+| Distinct gRPC listener ports | 3         | 4          | 6              | 5                    |
 
 ### Verified: AWSX adds a separate plugin process
 
@@ -104,6 +106,45 @@ memory cost of running the aws provider plugin twice. Aligning
 versions in the npm tree does not help, because the engine selects
 plugin versions from each provider's declared plugin spec, not from
 the npm SDK.
+
+### Workaround: pass an explicit `aws.Provider` to AWSX
+
+Pulumi documents a workaround: construct an `aws.Provider` with a
+specific version and pass it to AWSX components via
+`providers={"aws": awsp}`. `combined-fixed-stack/` tests this in
+TypeScript:
+
+```ts
+const awsp = new aws.Provider("awsp", {
+    region: "us-east-1",
+    skipCredentialsValidation: true,
+    skipMetadataApiCheck: true,
+    skipRequestingAccountId: true,
+}, { version: "6.83.3" });
+
+const vpc = new awsx.ec2.Vpc("repro-vpc", {
+    cidrBlock: "10.0.0.0/16",
+    availabilityZoneNames: ["us-east-1a", "us-east-1b"],
+    natGateways: { strategy: "Single" },
+}, { providers: { aws: awsp } });
+
+const rawBucket = new aws.s3.Bucket("repro-raw", {}, { provider: awsp });
+```
+
+**Result:** plugin processes drop 5 → 4, loaded aws versions drop 2 → 1.
+The internally-pinned `pulumi-resource-aws-v6.66.3` process is gone;
+all aws operations are routed through the single `aws-v6.83.3` plugin
+pinned by `awsp`.
+
+**Caveat on RSS:** total RSS went up in our single run (340 → 511 MB)
+because the consolidated aws process now serves both AWSX-internal
+resources and the user's direct resources, and v6.83.3 happens to be
+heavier than v6.66.3. RSS savings depend on workload; the structural
+win is one fewer plugin process and one consistent aws version.
+
+**Verdict on the workaround:** confirmed working for the
+plugin-process-count and version-consistency problems. RSS impact is
+workload-dependent — measure your specific case.
 
 ### Reproducing yourself
 
