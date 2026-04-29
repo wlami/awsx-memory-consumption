@@ -479,6 +479,8 @@ RESULTS="$ROOT/results"
 mkdir -p "$RESULTS"
 
 export PULUMI_CONFIG_PASSPHRASE=""
+export AWS_ACCESS_KEY_ID="fake"
+export AWS_SECRET_ACCESS_KEY="fake"
 
 measure_stack() {
     local stack_dir="$1"
