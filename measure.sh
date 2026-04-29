@@ -115,6 +115,7 @@ measure_stack() {
 
 measure_stack "$ROOT/aws-stack"  "aws"
 measure_stack "$ROOT/awsx-stack" "awsx"
+measure_stack "$ROOT/combined-stack" "combined"
 
 echo
-echo "process samples written to $RESULTS/{aws,awsx}/processes.txt"
+echo "process samples written to $RESULTS/{aws,awsx,combined}/processes.txt"

@@ -1,0 +1,3 @@
+name: awsx-repro-combined
+runtime: nodejs
+description: awsx + raw aws + aws-native combined stack for gRPC provider count repro
