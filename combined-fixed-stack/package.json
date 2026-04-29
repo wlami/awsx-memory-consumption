@@ -1,0 +1,13 @@
+{
+  "name": "awsx-repro-combined-fixed",
+  "main": "index.js",
+  "devDependencies": {
+    "@types/node": "^22"
+  },
+  "dependencies": {
+    "@pulumi/pulumi": "^3.0.0",
+    "@pulumi/aws": "^6.0.0",
+    "@pulumi/awsx": "^2.0.0",
+    "@pulumi/aws-native": "^1.0.0"
+  }
+}

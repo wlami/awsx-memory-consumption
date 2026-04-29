@@ -1,0 +1,3 @@
+name: awsx-repro-combined-fixed
+runtime: nodejs
+description: Tests documented AWSX provider-override workaround for collapsing duplicate aws plugin processes

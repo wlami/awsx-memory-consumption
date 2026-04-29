@@ -116,15 +116,17 @@ measure_stack() {
 measure_stack "$ROOT/aws-stack"  "aws"
 measure_stack "$ROOT/awsx-stack" "awsx"
 measure_stack "$ROOT/combined-stack" "combined"
+measure_stack "$ROOT/combined-fixed-stack" "combined-fixed"
 
 echo
-echo "process samples written to $RESULTS/{aws,awsx,combined}/processes.txt"
+echo "process samples written to $RESULTS/{aws,awsx,combined,combined-fixed}/processes.txt"
 
 write_comparison() {
     local out="$RESULTS/comparison.md"
     local aws_dir="$RESULTS/aws"
     local awsx_dir="$RESULTS/awsx"
     local combined_dir="$RESULTS/combined"
+    local combined_fixed_dir="$RESULTS/combined-fixed"
 
     count() { wc -l < "$1" | tr -d ' '; }
     rss_mb() { awk '{s+=$3} END {printf "%.1f", s/1024}' "$1"; }
@@ -142,9 +144,9 @@ write_comparison() {
     }
     distinct_ports() { grep -oE '127\.0\.0\.1:[0-9]+' "$1" | sort -u | wc -l | tr -d ' '; }
 
-    metric3() {
+    metric4() {
         local label="$1"
-        printf "| %-32s | %-9s | %-10s | %-13s |\n" "$label" "$2" "$3" "$4"
+        printf "| %-32s | %-9s | %-10s | %-13s | %-14s |\n" "$label" "$2" "$3" "$4" "$5"
     }
 
     {
@@ -152,18 +154,19 @@ write_comparison() {
         echo
         echo "**Captured:** $(date -u +%Y-%m-%dT%H:%M:%SZ)"
         echo
-        echo "| Metric                           | aws-stack | awsx-stack | combined-stack |"
-        echo "|----------------------------------|-----------|------------|----------------|"
-        metric3 "Plugin processes"             "$(count "$aws_dir/processes.txt")"           "$(count "$awsx_dir/processes.txt")"           "$(count "$combined_dir/processes.txt")"
-        metric3 "Total RSS (MB)"               "$(rss_mb "$aws_dir/processes.txt")"          "$(rss_mb "$awsx_dir/processes.txt")"          "$(rss_mb "$combined_dir/processes.txt")"
-        metric3 "Loaded aws plugin versions"   "$(loaded_aws_count "$aws_dir/processes.txt")" "$(loaded_aws_count "$awsx_dir/processes.txt")" "$(loaded_aws_count "$combined_dir/processes.txt")"
-        metric3 "Distinct gRPC listener ports" "$(distinct_ports "$aws_dir/sockets.txt")"    "$(distinct_ports "$awsx_dir/sockets.txt")"    "$(distinct_ports "$combined_dir/sockets.txt")"
+        echo "| Metric                           | aws-stack | awsx-stack | combined-stack | combined-fixed |"
+        echo "|----------------------------------|-----------|------------|----------------|----------------|"
+        metric4 "Plugin processes"             "$(count "$aws_dir/processes.txt")"           "$(count "$awsx_dir/processes.txt")"           "$(count "$combined_dir/processes.txt")"           "$(count "$combined_fixed_dir/processes.txt")"
+        metric4 "Total RSS (MB)"               "$(rss_mb "$aws_dir/processes.txt")"          "$(rss_mb "$awsx_dir/processes.txt")"          "$(rss_mb "$combined_dir/processes.txt")"          "$(rss_mb "$combined_fixed_dir/processes.txt")"
+        metric4 "Loaded aws plugin versions"   "$(loaded_aws_count "$aws_dir/processes.txt")" "$(loaded_aws_count "$awsx_dir/processes.txt")" "$(loaded_aws_count "$combined_dir/processes.txt")" "$(loaded_aws_count "$combined_fixed_dir/processes.txt")"
+        metric4 "Distinct gRPC listener ports" "$(distinct_ports "$aws_dir/sockets.txt")"    "$(distinct_ports "$awsx_dir/sockets.txt")"    "$(distinct_ports "$combined_dir/sockets.txt")"    "$(distinct_ports "$combined_fixed_dir/sockets.txt")"
         echo
         echo "## Loaded aws plugin versions per stack"
         echo
-        echo "- aws-stack:      $(loaded_aws_versions "$aws_dir/processes.txt")"
-        echo "- awsx-stack:     $(loaded_aws_versions "$awsx_dir/processes.txt")"
-        echo "- combined-stack: $(loaded_aws_versions "$combined_dir/processes.txt")"
+        echo "- aws-stack:           $(loaded_aws_versions "$aws_dir/processes.txt")"
+        echo "- awsx-stack:          $(loaded_aws_versions "$awsx_dir/processes.txt")"
+        echo "- combined-stack:      $(loaded_aws_versions "$combined_dir/processes.txt")"
+        echo "- combined-fixed-stack: $(loaded_aws_versions "$combined_fixed_dir/processes.txt")"
         echo
         echo "## Verdict"
         echo
@@ -171,6 +174,7 @@ write_comparison() {
         echo
         echo "- **awsx-stack alone**: 1 awsx plugin + 1 aws plugin (the version pinned by AWSX, not the one in npm tree)."
         echo "- **combined-stack** (awsx + raw aws + aws-native): two distinct \`pulumi-resource-aws\` processes run concurrently — one per pinned plugin version. npm dedup does not prevent this because Pulumi's engine launches plugins by their declared plugin version, not the npm SDK version."
+        echo "- **combined-fixed-stack** (explicit aws.Provider passed to AWSX): tests whether the documented workaround collapses the two aws plugin processes into one."
         echo
         echo "See per-stack reports for raw evidence."
     } > "$out"
