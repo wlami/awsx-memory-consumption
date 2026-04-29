@@ -1,0 +1,11 @@
+{
+  "name": "awsx-repro-aws-baseline",
+  "main": "index.js",
+  "devDependencies": {
+    "@types/node": "^22"
+  },
+  "dependencies": {
+    "@pulumi/pulumi": "^3.0.0",
+    "@pulumi/aws": "^6.0.0"
+  }
+}

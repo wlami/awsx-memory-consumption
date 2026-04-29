@@ -1,0 +1,3 @@
+name: awsx-repro-aws-baseline
+runtime: nodejs
+description: Raw aws baseline for the AWSX gRPC repro
