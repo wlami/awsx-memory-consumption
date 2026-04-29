@@ -35,8 +35,17 @@ measure_stack() {
         | grep -v grep \
         > "$sample_dir/processes.txt" || true
 
-    echo "    captured processes:"
-    cat "$sample_dir/processes.txt"
+    : > "$sample_dir/sockets.txt"
+    while IFS= read -r line; do
+        local pid
+        pid="$(echo "$line" | awk '{print $1}')"
+        [ -z "$pid" ] && continue
+        echo "--- pid $pid ---" >> "$sample_dir/sockets.txt"
+        lsof -nP -p "$pid" -iTCP -sTCP:LISTEN 2>/dev/null \
+            >> "$sample_dir/sockets.txt" || true
+    done < "$sample_dir/processes.txt"
+
+    pulumi plugin ls --json > "$sample_dir/plugins.json"
 
     wait "$preview_pid" || true
 
